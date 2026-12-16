@@ -262,7 +262,8 @@ Desktop and mobile measure a foreground launch through the first history-ready v
 The activator passes elapsed monotonic time to the Quick Panel role over
 private desktop IPC. The panel adds its own elapsed monotonic time to measure
 the first visible view composition, the first composition with native window
-focus, and the first history result applied to the view. These milestones omit shortcut delivery
+focus (or the visible keyboard listener ready in focus-preserving mode),
+and the first history result applied to the view. These milestones omit shortcut delivery
 before activation handling, IPC transit, display presentation, and verification
 that the first keystroke reaches the search field.
 

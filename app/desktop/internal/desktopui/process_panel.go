@@ -65,9 +65,16 @@ type capturedPlatform struct {
 	quickpanel.Platform
 	target       quickpanel.Target
 	captureError error
+	input        quickpanel.PanelInput
 }
 
 func (p *capturedPlatform) Capture() (quickpanel.Target, error) { return p.target, p.captureError }
+func (p *capturedPlatform) Check(t quickpanel.Target) error {
+	if p.input != nil && !p.input.TargetForeground(t) {
+		return quickpanel.ErrFocus
+	}
+	return p.Platform.Check(t)
+}
 func (p *capturedPlatform) ActivateBeforeHide() bool {
 	handoff, ok := p.Platform.(quickpanel.ForegroundHandoff)
 	return ok && handoff.ActivateBeforeHide()
@@ -127,8 +134,7 @@ func (p *ProcessPanel) Focused() bool {
 }
 func (p *ProcessPanel) Focus() {
 	if p.Visible() && p.window != nil {
-		p.window.Show()
-		p.window.Focus()
+		p.showWindow()
 		p.window.Invalidate()
 	}
 }
@@ -167,9 +173,9 @@ func (p *ProcessPanel) BeginView(favorites bool) (func(), func()) {
 }
 
 func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favorites bool) {
-	p.OpenWithTelemetry(target, captureError, favorites, OpenTelemetryMeta{})
+	p.OpenWithTelemetry(target, captureError, favorites, false, OpenTelemetryMeta{})
 }
-func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError string, favorites bool, meta OpenTelemetryMeta) {
+func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError string, favorites, inactive bool, meta OpenTelemetryMeta) {
 	if p.Visible() {
 		if favorites {
 			p.FilterFavorites()
@@ -195,12 +201,20 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		p.state.telemetry.setOutcome("superseded")
 		p.release(p.state, true)
 	}
+	if inactive {
+		input, ok := p.native.Platform.(quickpanel.PanelInput)
+		if !ok || captureError != "" || target.ID == 0 || p.native.Platform.Check(target) != nil || !input.TargetForeground(target) {
+			return
+		}
+		p.native.input = input
+	}
 	p.native.target = target
 	p.native.captureError = nil
 	if captureError != "" {
 		p.native.captureError = quickpanel.FailureFromCode(captureError)
 	}
 	q := p.newOpenState(favorites)
+	q.preserveFocus = inactive
 	q.telemetry = newQPTelemetry(p.telemetry, meta)
 	p.state = q
 	show := func(visible bool) {
@@ -214,8 +228,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		q.blurDue = time.Time{}
 		q.blurObservedDuringConsent = false
 		if visible && p.window != nil {
-			p.window.Show()
-			p.window.Focus()
+			p.showWindow()
 		}
 		q.update()
 	}
@@ -256,14 +269,15 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		}
 	}
 	q.live.system = quickpanel.New(quickpanel.Options{
-		Context:   q.live.d.live.ctx,
-		Client:    p.client,
-		Clipboard: p.clipboard,
-		Platform:  p.native,
-		Dispatch:  mygo.RunOnMain,
-		Visible:   show,
-		Changed:   changed,
-		Telemetry: actionTelemetryFn,
+		Context:       q.live.d.live.ctx,
+		Client:        p.client,
+		Clipboard:     p.clipboard,
+		Platform:      p.native,
+		PreserveFocus: inactive,
+		Dispatch:      mygo.RunOnMain,
+		Visible:       show,
+		Changed:       changed,
+		Telemetry:     actionTelemetryFn,
 	})
 	q.live.system.Open()
 	placeStart := time.Now()
@@ -274,8 +288,10 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.live.d.live.loadHistory(q.live.d, false)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
-	p.window.Show()
-	p.window.Focus()
+	if inactive {
+		p.window.OnHide(q.stopPanelInput)
+	}
+	p.showWindow()
 	p.window.Invalidate()
 	q.telemetry.recordWindowCreate(time.Since(winStart))
 }
@@ -368,6 +384,8 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 			}
 		}
 	}
+	q.stopPanelInput()
+	p.native.input = nil
 	w := p.window
 	p.state, p.window = nil, nil
 	if q.live != nil {

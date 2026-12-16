@@ -36,6 +36,7 @@ type macTapAPI struct {
 	tapCreate      func(uint32, uint32, uint32, uint64, uintptr, uintptr) uintptr
 	tapEnable      func(uintptr, bool)
 	getFlags       func(uintptr) uint64
+	getText        func(uintptr, uintptr, *uintptr, *uint16)
 	getIntField    func(uintptr, uint32) int64
 	createSource   func(uintptr, uintptr, int64) uintptr
 	runLoopCurrent func() uintptr
@@ -67,10 +68,11 @@ func loadMacTapAPI() (*macTapAPI, error) {
 			{"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", map[string]any{"AXIsProcessTrusted": &api.trusted}},
 			{"/System/Library/Frameworks/Carbon.framework/Carbon", map[string]any{"IsSecureEventInputEnabled": &api.secure}},
 			{"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", map[string]any{
-				"CGEventTapCreate":            &api.tapCreate,
-				"CGEventTapEnable":            &api.tapEnable,
-				"CGEventGetFlags":             &api.getFlags,
-				"CGEventGetIntegerValueField": &api.getIntField,
+				"CGEventTapCreate":                &api.tapCreate,
+				"CGEventTapEnable":                &api.tapEnable,
+				"CGEventGetFlags":                 &api.getFlags,
+				"CGEventKeyboardGetUnicodeString": &api.getText,
+				"CGEventGetIntegerValueField":     &api.getIntField,
 			}},
 			{"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", map[string]any{
 				"CFMachPortCreateRunLoopSource": &api.createSource,
@@ -107,17 +109,15 @@ func loadMacTapAPI() (*macTapAPI, error) {
 
 type macPasteTap struct {
 	api      *macTapAPI
-	pressed  chan struct{}
+	target   Target
+	pressed  chan PanelKey
 	done     chan struct{}
 	stopping atomic.Bool
 	tap      atomic.Uintptr
 	runLoop  atomic.Uintptr
 }
 
-// RegisterPasteIntercept temporarily intercepts physical Cmd+V via CGEventTap
-// while a Floating Stack session has queued items. Self-injected Cmd+V chords
-// tagged with macPasteMagicTag pass through untouched.
-func RegisterPasteIntercept(onPaste func()) (func(), error) {
+func registerKeyIntercept(target Target, onKey func(PanelKey)) (func(), error) {
 	api, err := loadMacTapAPI()
 	if err != nil || api == nil {
 		return nil, ErrUnsupported
@@ -128,7 +128,8 @@ func RegisterPasteIntercept(onPaste func()) (func(), error) {
 
 	t := &macPasteTap{
 		api:     api,
-		pressed: make(chan struct{}, 1),
+		target:  target,
+		pressed: keyBuffer(target),
 		done:    make(chan struct{}),
 	}
 	ready := make(chan error, 1)
@@ -138,22 +139,7 @@ func RegisterPasteIntercept(onPaste func()) (func(), error) {
 		return nil, err
 	}
 
-	go func() {
-		for {
-			select {
-			case <-t.done:
-				return
-			case <-t.pressed:
-				if t.stopping.Load() {
-					return
-				}
-				if onPaste != nil {
-					onPaste()
-				}
-			}
-		}
-	}()
-
+	go dispatchKeys(t.pressed, t.done, &t.stopping, onKey)
 	return sync.OnceFunc(func() {
 		t.stopping.Store(true)
 		if tap := t.tap.Load(); tap != 0 {
@@ -210,6 +196,10 @@ func macPasteTapProc(_, eventType, event, _ uintptr) uintptr {
 	}
 	evType := uint32(eventType)
 	if evType == cgEventTapDisabledTimeout || evType == cgEventTapDisabledUserIn {
+		if t.target.ID != 0 {
+			sendPanelKey(t.pressed, PanelKey{Command: "dismiss"})
+			return event
+		}
 		if tap := t.tap.Load(); tap != 0 && !t.stopping.Load() {
 			t.api.tapEnable(tap, true)
 		}
@@ -220,6 +210,12 @@ func macPasteTapProc(_, eventType, event, _ uintptr) uintptr {
 	}
 	// Pass through our own self-injected Cmd+V events.
 	if t.api.getIntField(event, cgEventSourceUserDataField) == macPasteMagicTag {
+		return event
+	}
+	if t.target.ID != 0 {
+		if t.panelKey(event) {
+			return 0
+		}
 		return event
 	}
 	if t.api.secure() {
@@ -236,7 +232,7 @@ func macPasteTapProc(_, eventType, event, _ uintptr) uintptr {
 		return 0
 	}
 	select {
-	case t.pressed <- struct{}{}:
+	case t.pressed <- PanelKey{}:
 	default:
 	}
 	return 0

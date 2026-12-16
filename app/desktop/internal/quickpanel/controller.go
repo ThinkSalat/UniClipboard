@@ -110,11 +110,12 @@ type Options struct {
 		Apply(context.Context, *api.Client, string, bool) (string, error)
 		Matches(string) bool
 	}
-	Platform  Platform
-	Dispatch  func(func())
-	Visible   func(bool)
-	Changed   func()
-	Telemetry func(observability.QuickPanelSample)
+	Platform      Platform
+	PreserveFocus bool
+	Dispatch      func(func())
+	Visible       func(bool)
+	Changed       func()
+	Telemetry     func(observability.QuickPanelSample)
 }
 type actionTelemetry struct {
 	kind             string
@@ -283,7 +284,7 @@ func (c *Controller) HiddenFailureMessage() string {
 }
 func (c *Controller) Dismiss(restore bool) {
 	c.invalidate()
-	if restore && c.CanPaste && c.options.Platform.OwnsForeground() {
+	if restore && !c.options.PreserveFocus && c.CanPaste && c.options.Platform.OwnsForeground() {
 		_ = c.options.Platform.Activate(c.target)
 	}
 	c.visible(false)
@@ -351,6 +352,13 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 		if !keep {
 			c.Dismiss(restoreOnCopy)
 		}
+		return
+	}
+	if c.options.PreserveFocus {
+		// No foreground handoff. Reuse the normal readiness, clipboard mark
+		// and final target checks before sending a single paste chord.
+		c.visible(false)
+		c.await(generation, mark, time.Now().Add(time.Second), keep)
 		return
 	}
 	if !c.options.Platform.OwnsForeground() {

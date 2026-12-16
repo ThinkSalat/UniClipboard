@@ -17,25 +17,25 @@ var (
 )
 
 type ctrlVHook struct {
-	pressed  chan struct{}
-	done     chan struct{}
-	stop     windows.Handle
-	stopping atomic.Bool
-	threadID uint32
-	vDown    bool
-	consumed bool
+	target    Target
+	pressed   chan PanelKey
+	done      chan struct{}
+	stop      windows.Handle
+	stopping  atomic.Bool
+	threadID  uint32
+	vDown     bool
+	consumed  bool
+	swallowed [256]bool
 }
 
-// RegisterPasteIntercept temporarily intercepts physical Ctrl+V via
-// WH_KEYBOARD_LL while a Floating Stack session has queued items. Self-injected
-// Ctrl+V events (LLKHF_INJECTED) pass through untouched.
-func RegisterPasteIntercept(onPaste func()) (func(), error) {
+func registerKeyIntercept(target Target, onKey func(PanelKey)) (func(), error) {
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return nil, err
 	}
 	hook := &ctrlVHook{
-		pressed: make(chan struct{}, 1),
+		target:  target,
+		pressed: keyBuffer(target),
 		done:    make(chan struct{}),
 		stop:    stop,
 	}
@@ -46,21 +46,7 @@ func RegisterPasteIntercept(onPaste func()) (func(), error) {
 		_ = windows.CloseHandle(stop)
 		return nil, err
 	}
-	go func() {
-		for {
-			select {
-			case <-hook.done:
-				return
-			case <-hook.pressed:
-				if hook.stopping.Load() {
-					return
-				}
-				if onPaste != nil {
-					onPaste()
-				}
-			}
-		}
-	}()
+	go dispatchKeys(hook.pressed, hook.done, &hook.stopping, onKey)
 	return sync.OnceFunc(func() {
 		hook.stopping.Store(true)
 		if err := windows.SetEvent(stop); err != nil {
@@ -139,6 +125,12 @@ func ctrlVKeyboardProc(code int32, wParam, lParam uintptr) uintptr {
 	if ev.flags&injectedHookKey != 0 {
 		return callNextHookResult(code, wParam, lParam)
 	}
+	if h.target.ID != 0 {
+		if h.panelKey(wParam, ev) {
+			return 1
+		}
+		return callNextHookResult(code, wParam, lParam)
+	}
 	if ev.key != 'V' {
 		return callNextHookResult(code, wParam, lParam)
 	}
@@ -153,7 +145,7 @@ func ctrlVKeyboardProc(code int32, wParam, lParam uintptr) uintptr {
 				h.vDown = true
 				h.consumed = true
 				select {
-				case h.pressed <- struct{}{}:
+				case h.pressed <- PanelKey{}:
 				default:
 				}
 			}

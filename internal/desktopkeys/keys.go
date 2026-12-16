@@ -25,6 +25,8 @@ const (
 	Panel          = "panel"
 	Stack          = "stack"
 
+	ToggleInactivePanel = "global.toggleInactiveQuickPanel"
+
 	StackPrev  = "stack.prev"
 	StackNext  = "stack.next"
 	StackPaste = "stack.paste"
@@ -103,6 +105,9 @@ func buildActionsForGOOS(goos string) []Action {
 		{StackNext, Stack, "下一张", []string{"shift+arrowright", "shift+arrowdown"}},
 		{StackPaste, Stack, "粘贴当前项", []string{stackPaste}},
 		{StackExit, Stack, "退出悬浮", []string{"escape"}},
+	}
+	if goos == "windows" || goos == "darwin" {
+		actions = append(actions, Action{ToggleInactivePanel, Global, "打开快捷面板并保持原窗口焦点", nil})
 	}
 	if goos == "linux" {
 		actions = append(actions,

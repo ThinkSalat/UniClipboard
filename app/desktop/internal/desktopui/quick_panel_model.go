@@ -75,6 +75,8 @@ type quickPanelState struct {
 
 	blurDue                       time.Time
 	blurObservedDuringConsent     bool
+	preserveFocus                 bool
+	stopKeys                      func()
 	nativeFocused                 func() bool
 	imageDragging                 bool
 	imageDragStart, imagePanStart ui.Point
@@ -436,7 +438,7 @@ func (p *quickPanelState) recordPanelFrame(win *mygo.Window) {
 	} else if p.nativeFocused != nil {
 		focused = p.nativeFocused()
 	}
-	p.telemetry.onFrame(focused, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
+	p.telemetry.onFrame(focused || p.stopKeys != nil, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
 }
 
 func (p *quickPanelState) normalizeFilters() {

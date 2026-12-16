@@ -879,7 +879,12 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 
 ## Quick-panel system interaction
 
-The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (focus visible window without hiding or recapturing target), `toggle` (global shortcut hides visible window) and `favorites` (switch filter without recapturing target) semantics.
+On Windows and macOS the optional focus-preserving shortcut uses that same
+panel process. It creates a nonfocusable window and borrows the native keyboard
+interception code used by Floating Stack. Only the visible panel owns its input
+session. The original application retains keyboard focus throughout the paste.
+
+The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `toggle-inactive` (optional focus-preserving shortcut), `open` (focus visible window without hiding or recapturing target), `toggle` (global shortcut hides visible window) and `favorites` (switch filter without recapturing target) semantics.
 
 `unic-desktop --quick-panel` borrows an existing non-temporary same-profile `unicd` after read-only setup/migration admission (`setupflow.CheckAdmission`) and online-tray pause checks; it rejects missing, mismatched, retiring or `cli-temporary` services without launching `unicd`, `tray` or `gui` or creating marker files. From a standalone panel, requesting the main window or Quick Panel settings launches `tray` + `gui` through the standard Desktop startup flow when no tray is online. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service retains the enabled adapter and any independent Quick Panel remains running; explicit Quit, lightweight GUI close, service restart and migration pause retain their existing view-retirement rules.
 
