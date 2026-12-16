@@ -11,6 +11,14 @@ Engine 统一身份密钥仅由 Engine 初始化和持有；后端只加载自�
 
 本文的 backend.* RPC 方法、握手、子进程锁和 EOF 规则适用于 external 适配。builtin tailcat 使用进程内接口承载相同业务语义，无本机 RPC 握手，仍须执行实例隔离、授权修订、资源预算与撤销屏障；具体 Go 接口待 SDK 契约补齐。builtin 关闭须确认端点和旧任务退出，不能用终止插件子进程作为恢复手段；无法确认停止时 Engine 停止同步服务并报告失败。
 
+### Optional private.network implementation
+
+The [desktop pilot](../../plugins/privatenetwork/README.md) uses the existing external RPC. Its opaque address is a canonical numeric IP and unprivileged port followed by `#` and the unpadded base64url SHA-256 digest of the TLS public key in SubjectPublicKeyInfo format. IPv6 uses brackets. The plugin exports only full tickets. The client pins the server before sending any UniClipboard data.
+
+TLS 1.3 negotiates `unic-private/1` and requires both transport keys. The peers independently derive 32 bytes with the `EXPORTER-unic-private-v1` label and empty context for `IdentityHello`. Both sides check the advertised IP and key against the socket and certificate. The dialer also checks the listening port. The listener learns the dialer's listening port during pairing because the incoming socket uses a temporary source port. The receiving host must verify an invitation for an unknown peer. Both hosts must allow the session before delivery. An authorized device must match its saved endpoint and key even when presenting a new ticket.
+
+The private stream uses a four-byte big-endian length before each JSON frame, capped at 1 MiB. The peers exchange greetings, proofs (initiator first) and acceptance flags. Each clip header precedes exactly the declared part bytes in order. The receiving Engine admits the header before body reads and commits or discards before the corresponding wire ID is acknowledged. A broken stream fails the send. These frames are specific to this plugin and do not change Tailcat or RPC v1.
+
 ## 1. 职责与生命周期
 
 builtin `builtin.tailcat`（`internal/plugins/tailcat/`，由宿主显式装配）持有 tailcat 端点、设备连接、按设备契约修订的 wire 编解码和传输循环；Engine 持有身份、配对审批、rendezvous 票据、同步策略、队列、内容引用、操作结果与历史。后端不打开 Engine SQLite，不调用宿主剪贴板，不存第二套批准/拒绝状态。

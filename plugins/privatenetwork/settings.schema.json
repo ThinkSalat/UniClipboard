@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"required":["listen"],"properties":{"listen":{"type":"string","title":"Local Tailscale IP and port","writeOnly":true,"maxLength":47}}}

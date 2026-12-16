@@ -56,6 +56,7 @@ paths:
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
   - plugin/serve_peer.go
+  - plugins/privatenetwork
 ---
 # 设备身份、信任与配对
 
@@ -209,6 +210,12 @@ The host explicitly assembles enabled backends. Setting `plugins.instances."buil
 Desktop's invitation task selects only device-pairing backends. Plugins exposes Engine-owned text, image, file and automatic-file-threshold policies for installed Go sync backends. Schema settings keep their existing secret redaction and restart behavior. Lua plugins cannot acquire sync capability through configuration. A disabled backend stays assembled until the reported restart boundary; policy and global-sync changes still apply to the running backend set.
 
 Implementation IDs and runtime instance IDs are distinct. The user-approved contract resolution is implemented: each external Go sync alias has independent configuration, process, data, policies and bindings; incoming pairing requests select a compatible local alias. See the [workflow receipt](../exec/sync-plugin-workflow.md). Non-P2P configuration disclosure does not establish a third-party login or object-store protocol. Real CLI/service/Go child-process acceptance covers two instances of one implementation, cross-instance pairing, per-path approval/CAS, deduplication, partial failure, child restart and configuration-context revocation. The canonical native Desktop case covers instance creation, enablement/restart, policy, pairing approval and bidirectional text. OS clipboard and user visual approval remain separate.
+
+### Private network desktop pilot
+
+The optional [private.network plugin](../../plugins/privatenetwork/README.md) connects directly over an existing OS tunnel. Its full ticket carries a literal listener endpoint and a TLS public key fingerprint. Both endpoints prove key possession. The Engine signs a transcript bound to that TLS session and still owns invitation redemption, device approval, binding authorization and delivery. The approved binding stores the endpoint and fingerprint together. A different address or key cannot replace a live authorized route.
+
+The pilot assembles just this plugin with introductions, LAN Direct and Relay disabled. It has no directory, public code service, forwarding or offline queue. Isolation applies to those test profiles. Installing a plugin does not disable other services in an existing profile. The current mobile host still assembles Tailcat.
 
 ### Runtime instance enforcement
 

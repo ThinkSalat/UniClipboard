@@ -30,7 +30,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 ## 现状
 
 - 根 `go.mod` 的模块路径为 `github.com/uniclipboard/unic`。移动端的 Go `gomobile` 绑定作为嵌套子模块位于 [`bindings/`](../../bindings/go.mod)（`bindings/mobile`，使用本地 `replace github.com/uniclipboard/unic => ..` 而不检查入库 `go.work`）；根模块 `go test -race ./...` 仅覆盖核心、插件和桌面端的 Go 测试。
-- `engine/` 是公开 Go SDK，管理生命周期、设备信任、历史、处理流水线与同步调度；根 `internal/` 放核心实现及内置插件。`plugin/` 提供独立进程插件 SDK、RPC 和设置 Schema 工具，`plugins/` 放插件示例及开发说明。
+- `engine/` 是公开 Go SDK，管理生命周期、设备信任、历史、处理流水线与同步调度；根 `internal/` 放核心实现及内置插件。`plugin/` 提供独立进程插件 SDK、RPC 和设置 Schema 工具，`plugins/` 放插件示例、开发说明和可选的[桌面私有网络同步插件](identity-and-trust.md#private-network-desktop-pilot)。
 - The root module and mobile bindings use Go 1.27.4 and the same Tailscale revision. During Tailcat client shutdown on Windows, the network monitor releases its mutex before waiting for system callbacks. This lets callbacks finish while an incoming identity handshake waits to read the local address.
 - The Tailscale fork used by both modules delivers incoming TCP for an assigned Tailcat address in the 4via6 range to the local listener. Existing credentials and addresses remain valid, and forwarding to non-local 4via6 addresses retains the IPv4 target checks.
 - Root `internal/v1migration/` provides old-history migration through the in-process `unic migrate` command. It includes desktop profile discovery and platform credential reads, such as macOS Security.framework. Engine does not import it. There is no separate migration program. CLI and Desktop setup share `Source.Run`, including automatic safe tag and color completion on every migration run.
@@ -139,7 +139,7 @@ methods and translates internal errors.
 | `internal/observability/` | Service-owned logs, metrics, analytics and deployment binding |
 | `internal/v1migration/` | Old-history migration for `unic migrate`, including platform credential reads |
 | `internal/servicelaunch/`, `webtransfer/`, `syncdiag/` | Shared unicd launch primitives; temporary-transfer web protocol; sync diagnostics records |
-| `plugin/`、`plugins/` | 插件 SDK、RPC、设置 Schema 与示例 |
+| `plugin/`、`plugins/` | 插件 SDK、RPC、设置 Schema、示例与 `private.network` 桌面试用版 |
 | `app/service/cmd/`, `app/service/internal/` | UI-free CLI, service entry point and host assembly |
 | `app/desktop/cmd/`、`app/desktop/internal/` | Go 桌面命令入口与宿主实现 |
 | `app/mac/` | 停止推进的 SwiftUI 实验原型与设置表单样例 |
